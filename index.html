@@ -13,6 +13,8 @@
   input, select, button { width:100%; padding:12px; margin-top:8px; font-size:16px; border:1px solid #ccc; border-radius:8px; }
   button { background:#2e7d32; color:#fff; border:0; }
   .del { background:#c62828; }
+  .vac { background:#eef5ee; border-radius:8px; padding:8px; margin-top:6px; font-size:14px; }
+  [hidden] { display:none; }
 </style>
 </head>
 <body>
@@ -22,17 +24,42 @@
     <select id="type"><option>گوسفند</option><option>گاو</option></select>
     <input id="tag" placeholder="شماره پلاک" required>
     <select id="sex"><option>ماده</option><option>نر</option></select>
-    <input id="birth" placeholder="تاریخ تولد (مثلاً 1404/02/15) - اختیاری">
+    <input id="birth" placeholder="تاریخ تولد - اختیاری">
     <button>ثبت دام</button>
   </form>
+
+  <form class="card" id="vform" hidden>
+    <b id="vtitle"></b>
+    <input id="vname" list="names" placeholder="نام واکسن" required>
+    <datalist id="names">
+      <option>آنتروتوکسمی</option><option>تب برفکی</option><option>شاربن</option>
+      <option>آبله</option><option>بروسلوز</option><option>طاعون نشخوارکنندگان کوچک</option>
+    </datalist>
+    <input id="ago" type="number" min="0" placeholder="چند روز پیش زده شد؟ (خالی = امروز)">
+    <input id="next" type="number" min="1" placeholder="نوبت بعد چند روز بعد از تزریق؟ (اختیاری)">
+    <label><input type="checkbox" id="all" style="width:auto"> <span id="alltext"></span></label>
+    <button>ثبت واکسن</button>
+    <button type="button" class="del" id="cancel">انصراف</button>
+  </form>
+
   <div class="card" id="count"></div>
   <input id="search" placeholder="🔍 جستجوی پلاک">
   <div id="list"></div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
+const DAY = 86400000;
 let animals = JSON.parse(localStorage.getItem('animals') || '[]');
+let current = null;
 const save = () => localStorage.setItem('animals', JSON.stringify(animals));
+const fa = t => new Date(t).toLocaleDateString('fa-IR');
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
 
 function render() {
   const q = $('search').value.trim();
@@ -40,20 +67,33 @@ function render() {
   $('count').textContent = `گوسفند: ${sheep}  |  گاو: ${animals.length - sheep}`;
   $('list').innerHTML = '';
   animals.filter(a => a.tag.includes(q)).forEach(a => {
-    const card = document.createElement('div');
-    card.className = 'card';
-    const info = document.createElement('div');
-    info.textContent = `${a.type} - پلاک ${a.tag} - ${a.sex}` + (a.birth ? ` - تولد ${a.birth}` : '');
-    const del = document.createElement('button');
-    del.className = 'del';
-    del.textContent = 'حذف';
+    const card = el('div', '', 'card');
+    card.append(el('div', `${a.type} - پلاک ${a.tag} - ${a.sex}` + (a.birth ? ` - تولد ${a.birth}` : '')));
+    a.vaccines.forEach((v, i) => {
+      const row = el('div', `💉 ${v.name} - ${fa(v.date)}` + (v.next ? ` | نوبت بعد: ${fa(v.next)}` : ''), 'vac');
+      row.onclick = () => {
+        if (confirm('این واکسن حذف شود؟')) { a.vaccines.splice(i, 1); save(); render(); }
+      };
+      card.append(row);
+    });
+    const add = el('button', '💉 ثبت واکسن');
+    add.onclick = () => {
+      current = a;
+      $('vform').reset();
+      $('vform').hidden = false;
+      $('vtitle').textContent = `واکسن برای ${a.type} پلاک ${a.tag}`;
+      $('alltext').textContent = `برای همه ${a.type}‌ها ثبت شود`;
+      $('vform').scrollIntoView();
+    };
+    const del = el('button', 'حذف دام', 'del');
     del.onclick = () => {
       if (confirm('این دام حذف شود؟')) {
         animals = animals.filter(x => x.id !== a.id);
+        $('vform').hidden = true;
         save(); render();
       }
     };
-    card.append(info, del);
+    card.append(add, del);
     $('list').append(card);
   });
 }
@@ -67,6 +107,19 @@ $('form').onsubmit = e => {
   animals.unshift({ id: Date.now(), type, tag, sex: $('sex').value, birth: $('birth').value.trim(), vaccines: [] });
   save(); $('form').reset(); render();
 };
+
+$('vform').onsubmit = e => {
+  e.preventDefault();
+  const name = $('vname').value.trim();
+  if (!name) return;
+  const date = Date.now() - Number($('ago').value) * DAY;
+  const next = $('next').value ? date + Number($('next').value) * DAY : null;
+  const targets = $('all').checked ? animals.filter(a => a.type === current.type) : [current];
+  targets.forEach(a => a.vaccines.unshift({ name, date, next }));
+  save(); $('vform').hidden = true; render();
+};
+
+$('cancel').onclick = () => $('vform').hidden = true;
 $('search').oninput = render;
 render();
 </script>
