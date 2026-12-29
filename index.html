@@ -43,6 +43,7 @@
   </form>
 
   <div class="card" id="count"></div>
+  <div class="card" id="due"></div>
   <input id="search" placeholder="🔍 جستجوی پلاک">
   <div id="list"></div>
 </main>
@@ -53,12 +54,61 @@ let animals = JSON.parse(localStorage.getItem('animals') || '[]');
 let current = null;
 const save = () => localStorage.setItem('animals', JSON.stringify(animals));
 const fa = t => new Date(t).toLocaleDateString('fa-IR');
+const day = t => new Date(t).setHours(0, 0, 0, 0);
 
 function el(tag, text, cls) {
   const e = document.createElement(tag);
   e.textContent = text;
   if (cls) e.className = cls;
   return e;
+}
+
+function dueItems() {
+  const items = [];
+  animals.forEach(a => {
+    const last = {};
+    a.vaccines.forEach(v => {
+      if (!last[v.name] || v.date > last[v.name].date) last[v.name] = v;
+    });
+    Object.values(last).forEach(v => { if (v.next) items.push({ a, v }); });
+  });
+  return items.sort((x, y) => x.v.next - y.v.next);
+}
+
+function showDue() {
+  $('due').innerHTML = '';
+  $('due').append(el('b', '⏰ نوبت‌های عقب‌افتاده و ۷ روز آینده'));
+  const list = dueItems().filter(i => day(i.v.next) - day(Date.now()) <= 7 * DAY);
+  if (!list.length) $('due').append(el('div', 'موردی نیست', 'vac'));
+  list.forEach(({ a, v }) => {
+    const left = Math.round((day(v.next) - day(Date.now())) / DAY);
+    const when = left < 0 ? `${-left} روز گذشته ❗` : left === 0 ? 'امروز' : `${left} روز دیگر`;
+    $('due').append(el('div', `${a.type} ${a.tag} - ${v.name} - ${when}`, 'vac'));
+  });
+}
+
+async function notify() {
+  const LN = window.Capacitor?.Plugins?.LocalNotifications;
+  if (!LN) return;
+  const perm = await LN.requestPermissions();
+  if (perm.display !== 'granted') return;
+  const old = (await LN.getPending()).notifications;
+  if (old.length) await LN.cancel({ notifications: old.map(n => ({ id: n.id })) });
+  const groups = {};
+  dueItems().forEach(({ a, v }) => {
+    const at = new Date(v.next).setHours(9, 0, 0, 0);
+    if (at <= Date.now()) return;
+    const key = at + '|' + v.name;
+    groups[key] = groups[key] || { at, name: v.name, count: 0 };
+    groups[key].count++;
+  });
+  const notifications = Object.values(groups).slice(0, 100).map((g, i) => ({
+    id: i + 1,
+    title: 'نوبت واکسن',
+    body: `${g.name} برای ${g.count} دام`,
+    schedule: { at: new Date(g.at), allowWhileIdle: true }
+  }));
+  if (notifications.length) await LN.schedule({ notifications });
 }
 
 function render() {
@@ -72,7 +122,7 @@ function render() {
     a.vaccines.forEach((v, i) => {
       const row = el('div', `💉 ${v.name} - ${fa(v.date)}` + (v.next ? ` | نوبت بعد: ${fa(v.next)}` : ''), 'vac');
       row.onclick = () => {
-        if (confirm('این واکسن حذف شود؟')) { a.vaccines.splice(i, 1); save(); render(); }
+        if (confirm('این واکسن حذف شود؟')) { a.vaccines.splice(i, 1); update(); }
       };
       card.append(row);
     });
@@ -90,12 +140,16 @@ function render() {
       if (confirm('این دام حذف شود؟')) {
         animals = animals.filter(x => x.id !== a.id);
         $('vform').hidden = true;
-        save(); render();
+        update();
       }
     };
     card.append(add, del);
     $('list').append(card);
   });
+}
+
+function update() {
+  save(); render(); showDue(); notify();
 }
 
 $('form').onsubmit = e => {
@@ -105,7 +159,8 @@ $('form').onsubmit = e => {
   if (!tag) return;
   if (animals.some(a => a.tag === tag && a.type === type)) return alert('این پلاک قبلاً ثبت شده است');
   animals.unshift({ id: Date.now(), type, tag, sex: $('sex').value, birth: $('birth').value.trim(), vaccines: [] });
-  save(); $('form').reset(); render();
+  $('form').reset();
+  update();
 };
 
 $('vform').onsubmit = e => {
@@ -116,12 +171,13 @@ $('vform').onsubmit = e => {
   const next = $('next').value ? date + Number($('next').value) * DAY : null;
   const targets = $('all').checked ? animals.filter(a => a.type === current.type) : [current];
   targets.forEach(a => a.vaccines.unshift({ name, date, next }));
-  save(); $('vform').hidden = true; render();
+  $('vform').hidden = true;
+  update();
 };
 
 $('cancel').onclick = () => $('vform').hidden = true;
 $('search').oninput = render;
-render();
+update();
 </script>
 </body>
 </html>
