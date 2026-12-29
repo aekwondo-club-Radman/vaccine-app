@@ -1,20 +1,74 @@
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>مدیریت واکسن دام</title>
-  <style>
-    body { margin:0; font-family:Tahoma,sans-serif; background:#f3f6f1; color:#222; }
-    header { background:#2e7d32; color:#fff; padding:16px; text-align:center; }
-    main { padding:16px; }
-    .card { background:#fff; border-radius:12px; padding:16px; margin-bottom:12px; box-shadow:0 2px 6px #0002; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مدیریت واکسن دام</title>
+<style>
+  * { box-sizing:border-box; font-family:Tahoma,sans-serif; }
+  body { margin:0; background:#f3f6f1; color:#222; }
+  header { background:#2e7d32; color:#fff; padding:16px; text-align:center; }
+  main { padding:12px; }
+  .card { background:#fff; border-radius:12px; padding:12px; margin-bottom:10px; box-shadow:0 2px 6px #0002; }
+  input, select, button { width:100%; padding:12px; margin-top:8px; font-size:16px; border:1px solid #ccc; border-radius:8px; }
+  button { background:#2e7d32; color:#fff; border:0; }
+  .del { background:#c62828; }
+</style>
 </head>
 <body>
-  <header><h2>🐑 مدیریت واکسن دام 🐄</h2></header>
-  <main>
-    <div class="card">خوش آمدید! برنامه در حال ساخت است.</div>
-  </main>
+<header><h2>🐑 مدیریت واکسن دام 🐄</h2></header>
+<main>
+  <form class="card" id="form">
+    <select id="type"><option>گوسفند</option><option>گاو</option></select>
+    <input id="tag" placeholder="شماره پلاک" required>
+    <select id="sex"><option>ماده</option><option>نر</option></select>
+    <input id="birth" placeholder="تاریخ تولد (مثلاً 1404/02/15) - اختیاری">
+    <button>ثبت دام</button>
+  </form>
+  <div class="card" id="count"></div>
+  <input id="search" placeholder="🔍 جستجوی پلاک">
+  <div id="list"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let animals = JSON.parse(localStorage.getItem('animals') || '[]');
+const save = () => localStorage.setItem('animals', JSON.stringify(animals));
+
+function render() {
+  const q = $('search').value.trim();
+  const sheep = animals.filter(a => a.type === 'گوسفند').length;
+  $('count').textContent = `گوسفند: ${sheep}  |  گاو: ${animals.length - sheep}`;
+  $('list').innerHTML = '';
+  animals.filter(a => a.tag.includes(q)).forEach(a => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    const info = document.createElement('div');
+    info.textContent = `${a.type} - پلاک ${a.tag} - ${a.sex}` + (a.birth ? ` - تولد ${a.birth}` : '');
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = 'حذف';
+    del.onclick = () => {
+      if (confirm('این دام حذف شود؟')) {
+        animals = animals.filter(x => x.id !== a.id);
+        save(); render();
+      }
+    };
+    card.append(info, del);
+    $('list').append(card);
+  });
+}
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const tag = $('tag').value.trim();
+  const type = $('type').value;
+  if (!tag) return;
+  if (animals.some(a => a.tag === tag && a.type === type)) return alert('این پلاک قبلاً ثبت شده است');
+  animals.unshift({ id: Date.now(), type, tag, sex: $('sex').value, birth: $('birth').value.trim(), vaccines: [] });
+  save(); $('form').reset(); render();
+};
+$('search').oninput = render;
+render();
+</script>
 </body>
 </html>
