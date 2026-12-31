@@ -13,171 +13,78 @@
   input, select, button { width:100%; padding:12px; margin-top:8px; font-size:16px; border:1px solid #ccc; border-radius:8px; }
   button { background:#2e7d32; color:#fff; border:0; }
   .del { background:#c62828; }
-  .vac { background:#eef5ee; border-radius:8px; padding:8px; margin-top:6px; font-size:14px; }
+  .folder { font-size:18px; }
   [hidden] { display:none; }
 </style>
 </head>
 <body>
-<header><h2>🐑 مدیریت واکسن دام 🐄</h2></header>
+<header><h2 id="title">🐑 دامداری‌های من 🐄</h2></header>
 <main>
-  <form class="card" id="form">
-    <select id="type"><option>گوسفند</option><option>گاو</option></select>
-    <input id="tag" placeholder="شماره پلاک" required>
-    <select id="sex"><option>ماده</option><option>نر</option></select>
-    <input id="birth" placeholder="تاریخ تولد - اختیاری">
-    <button>ثبت دام</button>
-  </form>
+  <section id="home">
+    <form class="card" id="form">
+      <input id="name" placeholder="نام دامداری" required>
+      <select id="type"><option>گوسفند</option><option>گاو</option></select>
+      <button>➕ ساخت پوشه دامداری</button>
+    </form>
+    <div id="list"></div>
+  </section>
 
-  <form class="card" id="vform" hidden>
-    <b id="vtitle"></b>
-    <input id="vname" list="names" placeholder="نام واکسن" required>
-    <datalist id="names">
-      <option>آنتروتوکسمی</option><option>تب برفکی</option><option>شاربن</option>
-      <option>آبله</option><option>بروسلوز</option><option>طاعون نشخوارکنندگان کوچک</option>
-    </datalist>
-    <input id="ago" type="number" min="0" placeholder="چند روز پیش زده شد؟ (خالی = امروز)">
-    <input id="next" type="number" min="1" placeholder="نوبت بعد چند روز بعد از تزریق؟ (اختیاری)">
-    <label><input type="checkbox" id="all" style="width:auto"> <span id="alltext"></span></label>
-    <button>ثبت واکسن</button>
-    <button type="button" class="del" id="cancel">انصراف</button>
-  </form>
-
-  <div class="card" id="count"></div>
-  <div class="card" id="due"></div>
-  <input id="search" placeholder="🔍 جستجوی پلاک">
-  <div id="list"></div>
+  <section id="farm" hidden>
+    <button id="back">➡️ بازگشت</button>
+    <div class="card" id="info"></div>
+    <button class="del" id="remove">حذف این دامداری</button>
+  </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const DAY = 86400000;
-let animals = JSON.parse(localStorage.getItem('animals') || '[]');
+let farms = JSON.parse(localStorage.getItem('farms') || '[]');
 let current = null;
-const save = () => localStorage.setItem('animals', JSON.stringify(animals));
-const fa = t => new Date(t).toLocaleDateString('fa-IR');
-const day = t => new Date(t).setHours(0, 0, 0, 0);
+const save = () => localStorage.setItem('farms', JSON.stringify(farms));
+const icon = f => f.type === 'گاو' ? '🐄' : '🐑';
 
-function el(tag, text, cls) {
-  const e = document.createElement(tag);
-  e.textContent = text;
-  if (cls) e.className = cls;
-  return e;
-}
-
-function dueItems() {
-  const items = [];
-  animals.forEach(a => {
-    const last = {};
-    a.vaccines.forEach(v => {
-      if (!last[v.name] || v.date > last[v.name].date) last[v.name] = v;
-    });
-    Object.values(last).forEach(v => { if (v.next) items.push({ a, v }); });
-  });
-  return items.sort((x, y) => x.v.next - y.v.next);
-}
-
-function showDue() {
-  $('due').innerHTML = '';
-  $('due').append(el('b', '⏰ نوبت‌های عقب‌افتاده و ۷ روز آینده'));
-  const list = dueItems().filter(i => day(i.v.next) - day(Date.now()) <= 7 * DAY);
-  if (!list.length) $('due').append(el('div', 'موردی نیست', 'vac'));
-  list.forEach(({ a, v }) => {
-    const left = Math.round((day(v.next) - day(Date.now())) / DAY);
-    const when = left < 0 ? `${-left} روز گذشته ❗` : left === 0 ? 'امروز' : `${left} روز دیگر`;
-    $('due').append(el('div', `${a.type} ${a.tag} - ${v.name} - ${when}`, 'vac'));
-  });
-}
-
-async function notify() {
-  const LN = window.Capacitor?.Plugins?.LocalNotifications;
-  if (!LN) return;
-  const perm = await LN.requestPermissions();
-  if (perm.display !== 'granted') return;
-  const old = (await LN.getPending()).notifications;
-  if (old.length) await LN.cancel({ notifications: old.map(n => ({ id: n.id })) });
-  const groups = {};
-  dueItems().forEach(({ a, v }) => {
-    const at = new Date(v.next).setHours(9, 0, 0, 0);
-    if (at <= Date.now()) return;
-    const key = at + '|' + v.name;
-    groups[key] = groups[key] || { at, name: v.name, count: 0 };
-    groups[key].count++;
-  });
-  const notifications = Object.values(groups).slice(0, 100).map((g, i) => ({
-    id: i + 1,
-    title: 'نوبت واکسن',
-    body: `${g.name} برای ${g.count} دام`,
-    schedule: { at: new Date(g.at), allowWhileIdle: true }
-  }));
-  if (notifications.length) await LN.schedule({ notifications });
-}
-
-function render() {
-  const q = $('search').value.trim();
-  const sheep = animals.filter(a => a.type === 'گوسفند').length;
-  $('count').textContent = `گوسفند: ${sheep}  |  گاو: ${animals.length - sheep}`;
+function showHome() {
+  current = null;
+  $('farm').hidden = true;
+  $('home').hidden = false;
+  $('title').textContent = '🐑 دامداری‌های من 🐄';
   $('list').innerHTML = '';
-  animals.filter(a => a.tag.includes(q)).forEach(a => {
-    const card = el('div', '', 'card');
-    card.append(el('div', `${a.type} - پلاک ${a.tag} - ${a.sex}` + (a.birth ? ` - تولد ${a.birth}` : '')));
-    a.vaccines.forEach((v, i) => {
-      const row = el('div', `💉 ${v.name} - ${fa(v.date)}` + (v.next ? ` | نوبت بعد: ${fa(v.next)}` : ''), 'vac');
-      row.onclick = () => {
-        if (confirm('این واکسن حذف شود؟')) { a.vaccines.splice(i, 1); update(); }
-      };
-      card.append(row);
-    });
-    const add = el('button', '💉 ثبت واکسن');
-    add.onclick = () => {
-      current = a;
-      $('vform').reset();
-      $('vform').hidden = false;
-      $('vtitle').textContent = `واکسن برای ${a.type} پلاک ${a.tag}`;
-      $('alltext').textContent = `برای همه ${a.type}‌ها ثبت شود`;
-      $('vform').scrollIntoView();
-    };
-    const del = el('button', 'حذف دام', 'del');
-    del.onclick = () => {
-      if (confirm('این دام حذف شود؟')) {
-        animals = animals.filter(x => x.id !== a.id);
-        $('vform').hidden = true;
-        update();
-      }
-    };
-    card.append(add, del);
+  farms.forEach(f => {
+    const card = document.createElement('div');
+    card.className = 'card folder';
+    card.textContent = `📁 ${f.name} ${icon(f)} (${f.type})`;
+    card.onclick = () => openFarm(f);
     $('list').append(card);
   });
 }
 
-function update() {
-  save(); render(); showDue(); notify();
+function openFarm(f) {
+  current = f;
+  $('home').hidden = true;
+  $('farm').hidden = false;
+  $('title').textContent = `📁 ${f.name}`;
+  $('info').textContent = `نوع دامداری: ${f.type} ${icon(f)}`;
 }
 
 $('form').onsubmit = e => {
   e.preventDefault();
-  const tag = $('tag').value.trim();
-  const type = $('type').value;
-  if (!tag) return;
-  if (animals.some(a => a.tag === tag && a.type === type)) return alert('این پلاک قبلاً ثبت شده است');
-  animals.unshift({ id: Date.now(), type, tag, sex: $('sex').value, birth: $('birth').value.trim(), vaccines: [] });
-  $('form').reset();
-  update();
-};
-
-$('vform').onsubmit = e => {
-  e.preventDefault();
-  const name = $('vname').value.trim();
+  const name = $('name').value.trim();
   if (!name) return;
-  const date = Date.now() - Number($('ago').value) * DAY;
-  const next = $('next').value ? date + Number($('next').value) * DAY : null;
-  const targets = $('all').checked ? animals.filter(a => a.type === current.type) : [current];
-  targets.forEach(a => a.vaccines.unshift({ name, date, next }));
-  $('vform').hidden = true;
-  update();
+  if (farms.some(f => f.name === name)) return alert('این نام قبلاً ثبت شده است');
+  farms.unshift({ id: Date.now(), name, type: $('type').value, records: [] });
+  save();
+  $('form').reset();
+  showHome();
 };
 
-$('cancel').onclick = () => $('vform').hidden = true;
-$('search').oninput = render;
-update();
+$('back').onclick = showHome;
+$('remove').onclick = () => {
+  if (confirm('این دامداری و همه اطلاعاتش حذف شود؟')) {
+    farms = farms.filter(f => f.id !== current.id);
+    save();
+    showHome();
+  }
+};
+showHome();
 </script>
 </body>
 </html>
